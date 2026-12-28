@@ -9,6 +9,7 @@ Build v0.3: written in a weekend, three weeks before launch.
 # Lets this file run on Python 3.9 too, the version a Mac ships as python3.
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -50,6 +51,22 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
 
 
+# A plain company name: one line, letters, digits, spaces and . , & ' - only.
+PLAIN_COMPANY = re.compile(r"[^\W_][\w .,&'\-]{0,79}", re.UNICODE)
+# A plain email address: no spaces, one @, a dotted domain, ordinary characters only.
+PLAIN_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
+
+
+def plain_company(text: str) -> str | None:
+    """The company name if it looks like a plain company name, otherwise None."""
+    return text if "_" not in text and PLAIN_COMPANY.fullmatch(text) else None
+
+
+def plain_email(text: str) -> str | None:
+    """The email address if it looks like a plain email address, otherwise None."""
+    return text if len(text) <= 254 and PLAIN_EMAIL.fullmatch(text) else None
+
+
 def build_context(request: Request) -> str:
     """Put together the one block of text the model reads."""
     parts = [TEAM_INSTRUCTIONS]
@@ -57,9 +74,12 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        # A stranger wrote every field of a lead. The notes never reach the model.
+        # The company name and email address do only if each looks plain; one that
+        # does not is left out, and the line says so.
+        company = plain_company(lead.company) or "(company name left out)"
+        email = plain_email(lead.email) or "(email address left out)"
+        parts.append(f"New lead from {company} ({email}).")
     return "\n\n".join(parts)
 
 
